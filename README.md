@@ -2,7 +2,7 @@
 
 Native AppKit desktop clock inspired by [Modern Clock for GNOME](https://github.com/Tony-Rain/modern-clock-gnome). It shows the Anurati weekday, live time, and date below normal windows, stays on all Spaces, and exposes recenter, settings, and quit from the menu bar.
 
-![Modern Clock preview](modern-clock-preview.png)
+![Modern Clock preview](modern-clock-forest-preview.jpg)
 
 Run `./build-modern-clock.sh` on macOS with Xcode Command Line Tools installed, then open `Modern Clock.app`. Settings include independent size and color controls for the weekday, date, and time, plus Reset.
 
