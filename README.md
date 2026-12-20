@@ -4,6 +4,10 @@ Native AppKit desktop clock inspired by [Modern Clock for GNOME](https://github.
 
 ![Modern Clock preview](modern-clock-forest-preview.jpg)
 
+### App Icon
+
+![Modern Clock liquid glass icon](modern-clock-icon-preview.png)
+
 Run `./build-modern-clock.sh` on macOS with Xcode Command Line Tools installed, then open `Modern Clock.app`. Settings include independent size and color controls for the weekday, date, and time, plus Reset.
 
 Use `./install-modern-clock.sh` to install the app in `~/Applications` and enable automatic launch at login. The menu-bar menu can show or hide the top-bar icon and toggle Start at Login. If the icon is hidden, right-click the clock to show it again.
