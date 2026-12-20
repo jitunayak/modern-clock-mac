@@ -6,6 +6,8 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
     private var panel: NSPanel!
     private var statusItem: NSStatusItem!
     private var settingsController: SettingsWindowController?
+    private var iconMenuItem: NSMenuItem!
+    private var loginMenuItem: NSMenuItem!
 
     static func main() {
         let app = NSApplication.shared
@@ -25,7 +27,9 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
-        panel.contentView = ClockView(frame: NSRect(x: 0, y: 0, width: 620, height: 220))
+        let clockView = ClockView(frame: NSRect(x: 0, y: 0, width: 620, height: 220))
+        clockView.onToggleMenuBarIcon = { [weak self] in self?.toggleMenuBarIconFromClock() }
+        panel.contentView = clockView
         recenter()
         panel.orderFrontRegardless()
 
@@ -34,9 +38,13 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Recenter Clock", action: #selector(recenter), keyEquivalent: "r")
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        iconMenuItem = menu.addItem(withTitle: "Hide Menu Bar Icon", action: #selector(toggleMenuBarIcon), keyEquivalent: "")
+        loginMenuItem = menu.addItem(withTitle: "Start at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Modern Clock", action: #selector(quit), keyEquivalent: "q")
         statusItem.menu = menu
+        statusItem.isVisible = showMenuBarIcon
+        updateMenuItems()
     }
 
     @objc private func recenter() {
@@ -48,12 +56,49 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
 
     @objc private func quit() { NSApp.terminate(nil) }
 
+    @objc private func toggleMenuBarIcon() { setMenuBarIconVisible(!showMenuBarIcon) }
+
+    func setMenuBarIconVisible(_ visible: Bool) {
+        UserDefaults.standard.set(visible, forKey: "showMenuBarIcon")
+        statusItem.isVisible = visible
+        updateMenuItems()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        setLaunchAtLogin(!isLaunchAtLoginEnabled)
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        let fileManager = FileManager.default
+        let url = launchAgentURL
+        if enabled {
+            try? fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let executable = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Modern Clock.app/Contents/MacOS/ModernClockMac").path
+            let plist: [String: Any] = ["Label": "com.jitunayak.modern-clock", "ProgramArguments": [executable], "RunAtLoad": true]
+            (plist as NSDictionary).write(to: url, atomically: true)
+        } else {
+            try? fileManager.removeItem(at: url)
+        }
+        updateMenuItems()
+    }
+
+    private var showMenuBarIcon: Bool { UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? true }
+    private var launchAgentURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/com.jitunayak.modern-clock.plist") }
+    private var isLaunchAtLoginEnabled: Bool { FileManager.default.fileExists(atPath: launchAgentURL.path) }
+
+    private func updateMenuItems() {
+        iconMenuItem?.title = showMenuBarIcon ? "Hide Menu Bar Icon" : "Show Menu Bar Icon"
+        loginMenuItem?.state = isLaunchAtLoginEnabled ? .on : .off
+    }
+
     @objc private func showSettings() {
         if settingsController == nil { settingsController = SettingsWindowController() }
         settingsController?.showWindow(nil)
         settingsController?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+
+    @objc private func toggleMenuBarIconFromClock() { setMenuBarIconVisible(!showMenuBarIcon) }
 
     private func registerBundledFont() {
         guard let url = Bundle.main.url(forResource: "Anurati", withExtension: "otf") else { return }
@@ -62,6 +107,7 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
 }
 
 final class ClockView: NSView {
+    var onToggleMenuBarIcon: (() -> Void)?
     private var now = Date()
     private var timer: Timer?
     private var styleObserver: NSObjectProtocol?
@@ -100,6 +146,15 @@ final class ClockView: NSView {
         timer?.invalidate(); timer = nil
         super.removeFromSuperview()
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let item = menu.addItem(withTitle: "Toggle Menu Bar Icon", action: #selector(toggleMenuBarIcon), keyEquivalent: "")
+        item.target = self
+        return menu
+    }
+
+    @objc private func toggleMenuBarIcon() { onToggleMenuBarIcon?() }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
