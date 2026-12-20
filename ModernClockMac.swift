@@ -8,6 +8,7 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
     private var settingsController: SettingsWindowController?
     private var iconMenuItem: NSMenuItem!
     private var loginMenuItem: NSMenuItem!
+    private var moveObserver: NSObjectProtocol?
 
     static func main() {
         let app = NSApplication.shared
@@ -30,7 +31,10 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
         let clockView = ClockView(frame: NSRect(x: 0, y: 0, width: 620, height: 220))
         clockView.onToggleMenuBarIcon = { [weak self] in self?.toggleMenuBarIconFromClock() }
         panel.contentView = clockView
-        recenter()
+        restorePositionOrRecenter()
+        moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.savePosition()
+        }
         panel.orderFrontRegardless()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -52,6 +56,21 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
         let frame = screen.visibleFrame
         panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.midY - panel.frame.height / 2 + 40))
         panel.orderFrontRegardless()
+        savePosition()
+    }
+
+    private func restorePositionOrRecenter() {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "clockPositionX") != nil, defaults.object(forKey: "clockPositionY") != nil {
+            panel.setFrameOrigin(NSPoint(x: defaults.double(forKey: "clockPositionX"), y: defaults.double(forKey: "clockPositionY")))
+        } else {
+            recenter()
+        }
+    }
+
+    private func savePosition() {
+        UserDefaults.standard.set(panel.frame.origin.x, forKey: "clockPositionX")
+        UserDefaults.standard.set(panel.frame.origin.y, forKey: "clockPositionY")
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
@@ -60,6 +79,7 @@ final class ModernClockApplication: NSObject, NSApplicationDelegate {
 
     func setMenuBarIconVisible(_ visible: Bool) {
         UserDefaults.standard.set(visible, forKey: "showMenuBarIcon")
+        UserDefaults.standard.synchronize()
         statusItem.isVisible = visible
         updateMenuItems()
     }
@@ -180,18 +200,42 @@ final class ClockView: NSView {
 
 final class ClockStyle {
     static let shared = ClockStyle()
-    var weekdaySize: CGFloat = 70
-    var dateSize: CGFloat = 22
-    var timeSize: CGFloat = 25
-    var weekdayColor = NSColor.white
-    var dateColor = NSColor.white.withAlphaComponent(0.9)
-    var timeColor = NSColor.white
+    var weekdaySize: CGFloat = CGFloat(UserDefaults.standard.double(forKey: "weekdaySize")).nonZeroOr(70)
+    var dateSize: CGFloat = CGFloat(UserDefaults.standard.double(forKey: "dateSize")).nonZeroOr(22)
+    var timeSize: CGFloat = CGFloat(UserDefaults.standard.double(forKey: "timeSize")).nonZeroOr(25)
+    var weekdayColor = ClockStyle.color(forKey: "weekdayColor", fallback: .white)
+    var dateColor = ClockStyle.color(forKey: "dateColor", fallback: .white.withAlphaComponent(0.9))
+    var timeColor = ClockStyle.color(forKey: "timeColor", fallback: .white)
+
+    private static func color(forKey key: String, fallback: NSColor) -> NSColor {
+        let d = UserDefaults.standard
+        guard d.object(forKey: "\(key).r") != nil else { return fallback }
+        return NSColor(calibratedRed: CGFloat(d.double(forKey: "\(key).r")), green: CGFloat(d.double(forKey: "\(key).g")), blue: CGFloat(d.double(forKey: "\(key).b")), alpha: CGFloat(d.double(forKey: "\(key).a")))
+    }
+
+    func save() {
+        let d = UserDefaults.standard
+        d.set(Double(weekdaySize), forKey: "weekdaySize"); d.set(Double(dateSize), forKey: "dateSize"); d.set(Double(timeSize), forKey: "timeSize")
+        saveColor(weekdayColor, key: "weekdayColor"); saveColor(dateColor, key: "dateColor"); saveColor(timeColor, key: "timeColor")
+        d.synchronize()
+    }
+
+    private func saveColor(_ color: NSColor, key: String) {
+        guard let c = color.usingColorSpace(.deviceRGB) else { return }
+        let d = UserDefaults.standard
+        d.set(Double(c.redComponent), forKey: "\(key).r"); d.set(Double(c.greenComponent), forKey: "\(key).g"); d.set(Double(c.blueComponent), forKey: "\(key).b"); d.set(Double(c.alphaComponent), forKey: "\(key).a")
+    }
 
     func reset() {
         weekdaySize = 70; dateSize = 22; timeSize = 25
         weekdayColor = .white; dateColor = .white.withAlphaComponent(0.9); timeColor = .white
+        save()
         NotificationCenter.default.post(name: .clockStyleChanged, object: nil)
     }
+}
+
+private extension CGFloat {
+    func nonZeroOr(_ fallback: CGFloat) -> CGFloat { self > 0 ? self : fallback }
 }
 
 extension Notification.Name { static let clockStyleChanged = Notification.Name("ModernClockStyleChanged") }
@@ -238,6 +282,7 @@ final class SettingsWindowController: NSWindowController {
         if sender.tag == 0 { style.weekdaySize = CGFloat(sender.doubleValue) }
         if sender.tag == 1 { style.dateSize = CGFloat(sender.doubleValue) }
         if sender.tag == 2 { style.timeSize = CGFloat(sender.doubleValue) }
+        style.save()
         NotificationCenter.default.post(name: .clockStyleChanged, object: nil)
     }
 
@@ -245,6 +290,7 @@ final class SettingsWindowController: NSWindowController {
         if sender.tag == 0 { style.weekdayColor = sender.color }
         if sender.tag == 1 { style.dateColor = sender.color }
         if sender.tag == 2 { style.timeColor = sender.color }
+        style.save()
         NotificationCenter.default.post(name: .clockStyleChanged, object: nil)
     }
 
